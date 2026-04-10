@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>SysWatch - Health Monitor</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+    background: #1a1a1a;
+    color: #d0d0d0;
+    font-family: monospace;
+    font-size: 13px;
+}
+
+header {
+    background: #111;
+    border-bottom: 1px solid #333;
+    padding: 10px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+header h1 {
+    font-size: 13px;
+    font-weight: bold;
+    color: #fff;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+}
+#status-bar {
+    font-size: 11px;
+    color: #888;
+}
+#status-bar span { color: #4caf50; }
+
+.layout {
+    display: grid;
+    grid-template-columns: 220px 1fr;
+    height: calc(100vh - 37px);
+}
+
+.sidebar {
+    background: #111;
+    border-right: 1px solid #333;
+    overflow-y: auto;
+    padding: 0;
+}
+.sidebar-header {
+    padding: 8px 12px;
+    font-size: 10px;
+    color: #555;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    border-bottom: 1px solid #222;
+    background: #0d0d0d;
+}
+
+.client-item {
+    padding: 10px 12px;
+    border-bottom: 1px solid #1f1f1f;
+    cursor: pointer;
+}
+.client-item:hover { background: #1c1c1c; }
+.client-item.active { background: #1e2a1e; border-left: 2px solid #4caf50; }
+.client-name { color: #eee; font-weight: bold; font-size: 12px; }
+.client-id { color: #555; font-size: 10px; margin-top: 2px; }
+.client-badges { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+.badge {
+    font-size: 10px;
+    padding: 1px 5px;
+    font-family: monospace;
+    border: 1px solid;
+}
+.badge-ok   { color: #4caf50; border-color: #2d5a2d; background: #0f1f0f; }
+.badge-warn { color: #ff9800; border-color: #7a4800; background: #1f1200; }
+.badge-crit { color: #f44336; border-color: #7a1a1a; background: #1f0a0a; }
+.no-clients {
+    padding: 20px 12px;
+    color: #444;
+    font-size: 11px;
+}
+
+.content {
+    overflow-y: auto;
+    padding: 0;
+    background: #1a1a1a;
+}
+
+.placeholder {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    color: #333;
+    font-size: 12px;
+    letter-spacing: 1px;
+}
+
+.stat-row {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    border-bottom: 1px solid #2a2a2a;
+}
+.stat-box {
+    padding: 14px 16px;
+    border-right: 1px solid #2a2a2a;
+}
+.stat-box:last-child { border-right: none; }
+.stat-label { font-size: 10px; color: #555; text-transform: uppercase; letter-spacing: 1px; }
+.stat-value {
+    font-size: 28px;
+    font-weight: bold;
+    font-family: monospace;
+    margin-top: 4px;
+    line-height: 1;
+}
+.stat-unit { font-size: 11px; color: #555; margin-top: 2px; }
+.col-cpu  { color: #64b5f6; }
+.col-mem  { color: #ce93d8; }
+.col-disk { color: #ffb74d; }
+.col-load { color: #81c784; }
+
+.charts-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    border-bottom: 1px solid #2a2a2a;
+}
+.chart-box {
+    padding: 12px 16px;
+    border-right: 1px solid #2a2a2a;
+}
+.chart-box:nth-child(2) { border-right: none; }
+.chart-box:nth-child(3) { border-top: 1px solid #2a2a2a; }
+.chart-box:nth-child(4) { border-top: 1px solid #2a2a2a; border-right: none; }
+.chart-label {
+    font-size: 10px;
+    color: #555;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    margin-bottom: 8px;
+}
+.chart-box canvas { max-height: 130px; }
+
+.alerts-section { padding: 12px 16px; }
+.alerts-label {
+    font-size: 10px;
+    color: #555;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    margin-bottom: 8px;
+}
+.alert-row {
+    display: flex;
+    gap: 12px;
+    padding: 5px 0;
+    border-bottom: 1px solid #222;
+    font-size: 11px;
+    align-items: baseline;
+}
+.alert-time { color: #444; white-space: nowrap; width: 70px; flex-shrink: 0; }
+.alert-type { color: #f44336; width: 60px; flex-shrink: 0; }
+.alert-msg  { color: #999; }
+.no-alerts  { color: #333; font-size: 11px; }
+</style>
+</head>
+<body>
+
+<header>
+    <h1>SysWatch / Remote Health Monitor</h1>
+    <div id="status-bar"><span>&#9679;</span> server online &nbsp;|&nbsp; <span id="ts">--</span></div>
+</header>
+
+<div class="layout">
+    <div class="sidebar">
+        <div class="sidebar-header">Connected Clients</div>
+        <div id="client-list"><div class="no-clients">waiting for clients...</div></div>
+    </div>
+    <div class="content" id="content">
+        <div class="placeholder">select a client to view metrics</div>
+    </div>
+</div>
+
+<script>
+let selected = null;
+let allClients = {};
+let charts = {};
+let refreshTimer = null;
+
+function badgeClass(v, w, c) {
+    if (v >= c) return 'badge-crit';
+    if (v >= w) return 'badge-warn';
+    return 'badge-ok';
+}
+
+async function fetchClients() {
+    try {
+        const r = await fetch('/api/clients');
+        const d = await r.json();
+        allClients = d.clients || {};
+        renderSidebar();
+        document.getElementById('ts').textContent = new Date().toLocaleTimeString();
+    } catch(e) {}
+}
+
+function renderSidebar() {
+    const el = document.getElementById('client-list');
+    const keys = Object.keys(allClients);
+    if (!keys.length) {
+        el.innerHTML = '<div class="no-clients">waiting for clients...</div>';
+        return;
+    }
+    el.innerHTML = keys.map(id => {
+        const c = allClients[id];
+        const cpu  = c.cpu_percent  || 0;
+        const mem  = c.mem_percent  || 0;
+        const disk = c.disk_percent || 0;
+        const active = id === selected ? ' active' : '';
+        return `<div class="client-item${active}" onclick="selectClient('${id}')">
+            <div class="client-name">${c.hostname || id}</div>
+            <div class="client-id">${id}</div>
+            <div class="client-badges">
+                <span class="badge ${badgeClass(cpu,60,80)}">CPU ${cpu.toFixed(1)}%</span>
+                <span class="badge ${badgeClass(mem,70,85)}">MEM ${mem.toFixed(1)}%</span>
+                <span class="badge ${badgeClass(disk,75,90)}">DSK ${disk.toFixed(1)}%</span>
+            </div>
+        </div>`;
+    }).join('');
+}
+
+function selectClient(id) {
+    selected = id;
+    renderSidebar();
+    buildDashboard(id);
+    if (refreshTimer) clearInterval(refreshTimer);
+    loadMetrics(id);
+    loadAlerts(id);
+    refreshTimer = setInterval(() => {
+        loadMetrics(id);
+        loadAlerts(id);
+    }, 5000);
+}
+
+function buildDashboard(id) {
+    charts = {};
+    document.getElementById('content').innerHTML = `
+        <div class="stat-row">
+            <div class="stat-box">
+                <div class="stat-label">CPU</div>
+                <div class="stat-value col-cpu" id="v-cpu">--</div>
+                <div class="stat-unit">percent</div>
+            </div>
+            <div class="stat-box">
+                <div class="stat-label">Memory</div>
+                <div class="stat-value col-mem" id="v-mem">--</div>
+                <div class="stat-unit">percent</div>
+            </div>
+            <div class="stat-box">
+                <div class="stat-label">Disk</div>
+                <div class="stat-value col-disk" id="v-disk">--</div>
+                <div class="stat-unit">percent</div>
+            </div>
+            <div class="stat-box">
+                <div class="stat-label">Load Avg 1m</div>
+                <div class="stat-value col-load" id="v-load">--</div>
+                <div class="stat-unit">system load</div>
+            </div>
+        </div>
+        <div class="charts-grid">
+            <div class="chart-box">
+                <div class="chart-label">CPU %</div>
+                <canvas id="c-cpu"></canvas>
+            </div>
+            <div class="chart-box">
+                <div class="chart-label">Memory %</div>
+                <canvas id="c-mem"></canvas>
+            </div>
+            <div class="chart-box">
+                <div class="chart-label">Network KB (sent / recv)</div>
+                <canvas id="c-net"></canvas>
+            </div>
+            <div class="chart-box">
+                <div class="chart-label">Load Average (1m / 5m / 15m)</div>
+                <canvas id="c-load"></canvas>
+            </div>
+        </div>
+        <div class="alerts-section">
+            <div class="alerts-label">Alerts</div>
+            <div id="alerts-list"><div class="no-alerts">no alerts</div></div>
+        </div>`;
+}
+
+const chartDefaults = {
+    responsive: true,
+    animation: false,
+    plugins: { legend: { display: false } },
+    scales: {
+        x: { ticks: { color: '#444', font: { family: 'monospace', size: 10 }, maxTicksLimit: 6 }, grid: { color: '#222' } },
+        y: { ticks: { color: '#444', font: { family: 'monospace', size: 10 } }, grid: { color: '#222' } }
+    }
+};
+
+function makeChart(id, color, labels, data) {
+    const ctx = document.getElementById(id);
+    if (!ctx) return null;
+    return new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels,
+            datasets: [{ data, borderColor: color, backgroundColor: color + '18',
+                borderWidth: 1.5, pointRadius: 0, tension: 0, fill: true }]
+        },
+        options: { ...chartDefaults }
+    });
+}
+
+function makeChart2(id, labels, datasets) {
+    const ctx = document.getElementById(id);
+    if (!ctx) return null;
+    return new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels,
+            datasets: datasets.map(d => ({
+                label: d.label, data: d.data,
+                borderColor: d.color, backgroundColor: 'transparent',
+                borderWidth: 1.5, pointRadius: 0, tension: 0
+            }))
+        },
+        options: {
+            ...chartDefaults,
+            plugins: { legend: { display: true, labels: { color: '#555', font: { family: 'monospace', size: 10 }, boxWidth: 10 } } }
+        }
+    });
+}
+
+function updateChart(chart, labels, data) {
+    chart.data.labels = labels;
+    chart.data.datasets[0].data = data;
+    chart.update('none');
+}
+
+function updateChart2(chart, labels, datasets) {
+    chart.data.labels = labels;
+    datasets.forEach((d, i) => { chart.data.datasets[i].data = d.data; });
+    chart.update('none');
+}
+
+async function loadMetrics(id) {
+    try {
+        const r = await fetch(`/api/metrics?client_id=${encodeURIComponent(id)}&minutes=10&limit=80`);
+        const d = await r.json();
+        const ms = d.metrics || [];
+        if (!ms.length) return;
+
+        const latest = ms[ms.length - 1];
+        const q = s => document.getElementById(s);
+        if (q('v-cpu'))  q('v-cpu').textContent  = latest.cpu_percent.toFixed(1) + '%';
+        if (q('v-mem'))  q('v-mem').textContent  = latest.mem_percent.toFixed(1) + '%';
+        if (q('v-disk')) q('v-disk').textContent = latest.disk_percent.toFixed(1) + '%';
+        if (q('v-load')) q('v-load').textContent = latest.load_avg_1.toFixed(2);
+
+        const labels = ms.map(m => new Date(m.timestamp + 'Z').toLocaleTimeString());
+        const cpu    = ms.map(m => m.cpu_percent);
+        const mem    = ms.map(m => m.mem_percent);
+        const sent   = ms.map(m => Math.round(m.net_bytes_sent / 1024));
+        const recv   = ms.map(m => Math.round(m.net_bytes_recv / 1024));
+        const l1     = ms.map(m => m.load_avg_1);
+        const l5     = ms.map(m => m.load_avg_5);
+        const l15    = ms.map(m => m.load_avg_15);
+
+        if (!charts.cpu)  { charts.cpu  = makeChart('c-cpu', '#64b5f6', labels, cpu); }
+        else               updateChart(charts.cpu, labels, cpu);
+
+        if (!charts.mem)  { charts.mem  = makeChart('c-mem', '#ce93d8', labels, mem); }
+        else               updateChart(charts.mem, labels, mem);
+
+        if (!charts.net) {
+            charts.net = makeChart2('c-net', labels, [
+                { label: 'sent', data: sent, color: '#81c784' },
+                { label: 'recv', data: recv, color: '#ffb74d' }
+            ]);
+        } else updateChart2(charts.net, labels, [{ data: sent }, { data: recv }]);
+
+        if (!charts.load) {
+            charts.load = makeChart2('c-load', labels, [
+                { label: '1m',  data: l1,  color: '#64b5f6' },
+                { label: '5m',  data: l5,  color: '#ce93d8' },
+                { label: '15m', data: l15, color: '#888' }
+            ]);
+        } else updateChart2(charts.load, labels, [{ data: l1 }, { data: l5 }, { data: l15 }]);
+
+        if (allClients[id]) {
+            allClients[id].cpu_percent  = latest.cpu_percent;
+            allClients[id].mem_percent  = latest.mem_percent;
+            allClients[id].disk_percent = latest.disk_percent;
+            renderSidebar();
+        }
+    } catch(e) { console.error(e); }
+}
+
+async function loadAlerts(id) {
+    try {
+        const url = id ? `/api/alerts?client_id=${encodeURIComponent(id)}&limit=20` : '/api/alerts?limit=20';
+        const r = await fetch(url);
+        const d = await r.json();
+        const alerts = d.alerts || [];
+        const el = document.getElementById('alerts-list');
+        if (!el) return;
+        if (!alerts.length) { el.innerHTML = '<div class="no-alerts">no alerts</div>'; return; }
+        el.innerHTML = alerts.map(a => `
+            <div class="alert-row">
+                <span class="alert-time">${new Date(a.timestamp + 'Z').toLocaleTimeString()}</span>
+                <span class="alert-type">${a.alert_type}</span>
+                <span class="alert-msg">${a.message}</span>
+            </div>`).join('');
+    } catch(e) {}
+}
+
+fetchClients();
+setInterval(fetchClients, 10000);
+</script>
+</body>
+</html>
